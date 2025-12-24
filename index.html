@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Retro Space Invaders</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>
+    body {
+        margin: 0;
+        background: black;
+        color: #00ff00;
+        font-family: monospace;
+        text-align: center;
+        overflow: hidden;
+    }
+
+    canvas {
+        background: black;
+        display: block;
+        margin: auto;
+        border: 2px solid #00ff00;
+    }
+
+    #ui {
+        display: flex;
+        justify-content: space-around;
+        padding: 6px;
+        font-size: 14px;
+    }
+
+    button {
+        background: black;
+        color: #00ff00;
+        border: 1px solid #00ff00;
+        padding: 8px 12px;
+        font-family: monospace;
+    }
+
+    #mobileControls {
+        position: fixed;
+        bottom: 10px;
+        width: 100%;
+        display: flex;
+        justify-content: space-around;
+    }
+
+    .controlBtn {
+        width: 70px;
+        height: 70px;
+        font-size: 24px;
+    }
+</style>
+</head>
+<body>
+
+<div id="ui">
+    <div>Score: <span id="score">0</span></div>
+    <div>Lives: <span id="lives">3</span></div>
+    <div>High: <span id="highScore">0</span></div>
+</div>
+
+<canvas id="game" width="360" height="480"></canvas>
+
+<div>
+    <button onclick="togglePause()">Pause</button>
+    <button onclick="restartGame()">Restart</button>
+</div>
+
+<div id="mobileControls">
+    <button class="controlBtn" id="leftBtn">◀</button>
+    <button class="controlBtn" id="shootBtn">●</button>
+    <button class="controlBtn" id="rightBtn">▶</button>
+</div>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+let score = 0;
+let lives = 3;
+let paused = false;
+let rapidFire = false;
+let lastShot = 0;
+
+let highScore = localStorage.getItem("highScore") || 0;
+document.getElementById("highScore").innerText = highScore;
+
+const player = {
+    x: canvas.width / 2 - 15,
+    y: canvas.height - 40,
+    w: 30,
+    h: 15,
+    speed: 5
+};
+
+let bullets = [];
+let enemies = [];
+let powerups = [];
+
+function createEnemies() {
+    enemies = [];
+    for (let y = 0; y < 4; y++) {
+        for (let x = 0; x < 8; x++) {
+            enemies.push({
+                x: 40 + x * 35,
+                y: 40 + y * 30,
+                w: 20,
+                h: 15,
+                alive: true
+            });
+        }
+    }
+}
+createEnemies();
+
+function shoot() {
+    const now = Date.now();
+    if (now - lastShot < (rapidFire ? 100 : 400)) return;
+    bullets.push({ x: player.x + 13, y: player.y, speed: 6 });
+    lastShot = now;
+}
+
+function spawnPowerup(x, y) {
+    powerups.push({
+        x, y,
+        type: Math.random() < 0.5 ? "life" : "rapid"
+    });
+}
+
+function update() {
+    if (paused) return;
+
+    bullets.forEach(b => b.y -= b.speed);
+    bullets = bullets.filter(b => b.y > 0);
+
+    enemies.forEach(e => {
+        if (!e.alive) return;
+        bullets.forEach(b => {
+            if (
+                b.x < e.x + e.w &&
+                b.x + 4 > e.x &&
+                b.y < e.y + e.h &&
+                b.y + 8 > e.y
+            ) {
+                e.alive = false;
+                b.y = -10;
+                score += 10;
+                if (Math.random() < 0.2) spawnPowerup(e.x, e.y);
+            }
+        });
+    });
+
+    powerups.forEach(p => p.y += 2);
+    powerups = powerups.filter(p => p.y < canvas.height);
+
+    powerups.forEach(p => {
+        if (
+            p.x < player.x + player.w &&
+            p.x + 12 > player.x &&
+            p.y < player.y + player.h
+        ) {
+            if (p.type === "life") lives++;
+            if (p.type === "rapid") {
+                rapidFire = true;
+                setTimeout(() => rapidFire = false, 5000);
+            }
+            p.y = canvas.height + 10;
+        }
+    });
+
+    if (enemies.every(e => !e.alive)) createEnemies();
+
+    if (lives <= 0) {
+        paused = true;
+        if (score > highScore) {
+            highScore = score;
+            localStorage.setItem("highScore", highScore);
+        }
+        alert("Game Over!");
+    }
+
+    document.getElementById("score").innerText = score;
+    document.getElementById("lives").innerText = lives;
+    document.getElementById("highScore").innerText = highScore;
+}
+
+function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = "#00ff00";
+    ctx.fillRect(player.x, player.y, player.w, player.h);
+
+    bullets.forEach(b => {
+        ctx.fillRect(b.x, b.y, 4, 8);
+    });
+
+    enemies.forEach(e => {
+        if (!e.alive) return;
+        ctx.fillRect(e.x, e.y, e.w, e.h);
+    });
+
+    powerups.forEach(p => {
+        ctx.fillStyle = p.type === "life" ? "#ff0000" : "#00ffff";
+        ctx.fillRect(p.x, p.y, 12, 12);
+        ctx.fillStyle = "#00ff00";
+    });
+}
+
+function gameLoop() {
+    update();
+    draw();
+    requestAnimationFrame(gameLoop);
+}
+gameLoop();
+
+document.addEventListener("keydown", e => {
+    if (e.key === "ArrowLeft") player.x -= player.speed;
+    if (e.key === "ArrowRight") player.x += player.speed;
+    if (e.key === " ") shoot();
+    if (e.key.toLowerCase() === "p") togglePause();
+});
+
+function togglePause() {
+    paused = !paused;
+}
+
+function restartGame() {
+    score = 0;
+    lives = 3;
+    bullets = [];
+    powerups = [];
+    rapidFire = false;
+    paused = false;
+    createEnemies();
+}
+
+document.getElementById("leftBtn").ontouchstart = () => player.x -= player.speed;
+document.getElementById("rightBtn").ontouchstart = () => player.x += player.speed;
+document.getElementById("shootBtn").ontouchstart = shoot;
+</script>
+
+</body>
+</html>
